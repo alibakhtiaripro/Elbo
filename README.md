@@ -3,6 +3,7 @@
 A lightweight desktop tool for cleaning and grouping SEO keyword lists — built with Python and PySide6.
 
 Paste in a raw list of keywords (one keyword per line) and Elbo will remove duplicates, then (optionally) group them by spelling similarity, by meaning, and by search intent, all exported into a single, multi-sheet Excel file.
+**Note**: Current version of Elbo uses an English-only AI model, therefore using Elbo for any keyword other than English results in inaccurate operations.
 
 ## Features
 
