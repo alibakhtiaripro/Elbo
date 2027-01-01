@@ -1,29 +1,29 @@
 from PySide6.QtWidgets import QApplication,QCheckBox,QWidget, QLabel, QTextEdit, QPushButton, QVBoxLayout, QFileDialog
-from PySide6.QtCore import QObject, Signal, QThread
-from PySide6.QtGui import QMovie
+from PySide6.QtCore import QObject, Signal, QThread, QTimer
+from PySide6.QtGui import QMovie, QIcon
 import pandas as pd
-from difflib import SequenceMatcher
 from rapidfuzz.distance import DamerauLevenshtein
 from sentence_transformers import SentenceTransformer, util
 import sys, os
 from sklearn.cluster import DBSCAN
-from PySide6.QtGui import QIcon
-
+import torch
+torch.set_num_threads(2)
 
 app = QApplication([])
 
 
 def resource_path(relative_path):
-    base = getattr(sys, '_MEIPASS', os.path.abspath("."))
+    base = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, relative_path)
 
 
-class ModelLoader(QObject):
-    finished = Signal(object)
+en_model = None
 
-    def run(self):
-        model = SentenceTransformer("msmarco-MiniLM-L6-cos-v5")
-        self.finished.emit(model)
+def get_model():
+    global en_model
+    if en_model is None:
+        en_model = SentenceTransformer("msmarco-MiniLM-L6-cos-v5")
+    return en_model
 
 splash = QLabel()
 splash_movie = QMovie(resource_path("assets/Elbo Logo.gif"))
@@ -100,29 +100,14 @@ QCheckBox::indicator:hover {
     }
 """)
 
-class MainBridge(QObject):
-    def finish_loading(self, model):
-        global en_model
-        en_model = model
-        splash.close()
-        window.show()
+def close_splash_and_show_window():
+    splash.close()
+    window.show()
 
-bridge = MainBridge()
-
-def start_model_loading():
-    global loader_thread, loader_worker
-    loader_thread = QThread()
-    loader_worker = ModelLoader()
-    loader_worker.moveToThread(loader_thread)
-    loader_thread.started.connect(loader_worker.run)
-    loader_worker.finished.connect(bridge.finish_loading)
-    loader_worker.finished.connect(loader_thread.quit)
-    loader_thread.start()
-
-start_model_loading()
+QTimer.singleShot(2500, close_splash_and_show_window)
 
 layout = QVBoxLayout()
-butt = QPushButton("clickandra")
+butt = QPushButton("Do the thing")
 textb = QTextEdit()
 sim_c = QCheckBox("Group keywords with similar letters")
 mean_c = QCheckBox("Group semantically similar keywords")
@@ -151,6 +136,9 @@ class Worker(QObject):
             if not self.path:
                 self.finished.emit("")  # user cancelled the save dialog, no status needed
                 return
+            if not self.kw:
+                self.finished.emit("Error: no keywords entered")
+                return
             wrapitall(self.kw, self.path)
             self.finished.emit("Done!")
         except Exception as e:
@@ -163,6 +151,10 @@ def on_processing_finished(message):
 
 
 def start_proecessing():
+    if not kw:
+        status_label.setText("Error: please enter some keywords first")
+        return
+
     path, _ = QFileDialog.getSaveFileName(window, "Please select the address to save the file", "keywords.xlsx", "excel files (*.xlsx)")
     global thread, worker
 
@@ -224,8 +216,9 @@ def sim(lsim):
 
 
 def mean(lmean):
+    model = get_model()
     d1 = {}
-    ekw = en_model.encode(lmean)
+    ekw = model.encode(lmean)
     clustering = DBSCAN(eps=0.21, min_samples=2, metric="cosine")
     labels = clustering.fit_predict(ekw)
     d2 = {}
@@ -240,6 +233,7 @@ def mean(lmean):
 
 
 def intent(li):
+    model = get_model()
     com = ["iphone 16 price", "best budget laptop 2026", "nike vs adidas running shoes",
            "samsung s24 vs iphone 16", "top rated wireless headphones", "cheapest flights to paris",
            "how much does a used car cost", "best credit cards for beginners", "reviews for dyson vacuum",
@@ -257,11 +251,11 @@ def intent(li):
     nav = ["facebook login", "youtube", "amazon homepage", "spotify web player", "bbc news homepage",
            "nike store", "gmail sign in", "netflix app", "paypal official site", "twitter login",
            "apple store website", "reddit homepage", "linkedin login"]
-    ce = en_model.encode(com)
-    ie = en_model.encode(info)
-    te = en_model.encode(tran)
-    ne = en_model.encode(nav)
-    lie = en_model.encode(li)
+    ce = model.encode(com)
+    ie = model.encode(info)
+    te = model.encode(tran)
+    ne = model.encode(nav)
+    lie = model.encode(li)
     lid = {}
 
     for x in range(len(lie)):
